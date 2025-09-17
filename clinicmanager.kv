@@ -116,7 +116,7 @@ MDScreenManager:
                         icon: "menu"
                         theme_icon_color: "Custom"
                         icon_color: "green"
-                        on_release: app.show_dropdown(vals = ["Patients", "Appointments", "Workers", "Pharmacy", "Prescriptions", "Diagnoses", "Lab Tests", "Lab Requests", "Lab Results", "Services", "Billings", "Payments"], caller = self, func = app.adm_nav)
+                        on_release: app.show_dropdown(vals = ["Patients", "Appointments", "Workers", "Pharmacy", "Prescriptions", "Diagnoses", "Lab Tests", "Lab Requests", "Lab Results", "Services", "Billings", "Payments", "Analysis", "Reports"], caller = self, func = app.adm_nav)
                 MDTopAppBarTitle:
                     text: "Clinic Administrator Dashboard"
                     pos_hint: {"center_x":.5}
@@ -462,3 +462,586 @@ MDScreenManager:
                         size_hint_y: None
                         height: self.minimum_height
                         orientation: "vertical"
+
+    MDScreen:
+        name: "anal_screen"
+        canvas.before:
+            Color:
+                rgba: 1, 1, 1, 1
+            Rectangle:
+                pos: root.pos
+                size: root.size
+        MDBoxLayout:
+            orientation: "vertical"
+            MDTopAppBar:
+                MDTopAppBarLeadingButtonContainer:
+                    MDActionTopAppBarButton:
+                        icon: "arrow-left"
+                        theme_icon_color: "Custom"
+                        icon_color: "green"
+                        on_release: sm.current = "admin_screen"
+                MDTopAppBarTitle:
+                    text: "Clinic Analysis Dashboard"
+                    pos_hint: {"center_x":.5}
+                    theme_text_color: "Custom"
+                    text_color: [0, .75, 0, 1]
+            MDDivider:
+                color: "green"
+            MDBoxLayout:
+                spacing: dp(10)
+                padding: dp(10)
+                size_hint_y: None
+                height: dp(350)
+                MDCard:
+                    on_release: app.show_dropdown(vals = ["New", "Male", "Female", "Children", "Adults"], caller = self, func = app.patient_filter)
+                    MDBoxLayout:
+                        orientation: "vertical"
+                        spacing: dp(5)
+                        padding: dp(2)
+                        MDLabel:
+                            text: "Patients"
+                            bold: True
+                            halign: "center"
+                            size_hint_y: None
+                            height: dp(40)
+                            theme_text_color: "Custom"
+                            text_color: [0, .75, 0, 1]
+                        MDGridLayout:
+                            cols: 2
+                            spacing: dp(5)
+                            MDLabel:
+                                id: total_patient_count
+                                text: "0"
+                                halign: "center"
+                                valign: "middle"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Total"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center" 
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]                             
+                            MDLabel:
+                                id: new_patient_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "New"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                id: male_patient_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Male"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                id: female_patient_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Female"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                id: children_patient_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Children"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                id: adult_patient_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Adults"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                        MDLabel:
+                            text: "Click for more actions..."
+                            size_hint_y: None 
+                            height: dp(20)
+                            halign: "center"
+                            theme_text_color: "Custom"
+                            text_color: [0, .75, 0, 1]
+
+                MDCard:
+                    on_release: app.show_dropdown(vals = ["Doctors", "Receptionists", "LabTechs", "Pharmacists", "Admins"], caller = self, func = app.worker_filter)
+                    MDBoxLayout:
+                        orientation: "vertical"
+                        spacing: dp(5)
+                        padding: dp(2)
+                        MDLabel:
+                            text: "Workers"
+                            bold: True
+                            halign: "center"
+                            size_hint_y: None
+                            height: dp(40)
+                            theme_text_color: "Custom"
+                            text_color: [0, .75, 0, 1]
+                        MDGridLayout:
+                            cols: 2
+                            spacing: dp(5)                         
+                            MDLabel:
+                                id: doctors_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Doctors"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                id: receptionists_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Receptionist"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                id: labtech_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "LabTechs"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                id: pharmacist_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Pharmacists"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                id: admin_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Admins"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                        MDLabel:
+                            text: "Click for more actions..."
+                            size_hint_y: None 
+                            height: dp(40)
+                            halign: "center"
+                            theme_text_color: "Custom"
+                            text_color: [0, .75, 0, 1]
+                        
+                MDCard:
+                    on_release: app.show_dropdown(vals = ["Safe", "Expired", "Depleted", "Sellable"], caller = self, func = app.drugs_filter)
+                    MDBoxLayout:
+                        orientation: "vertical"
+                        spacing: dp(5)
+                        padding: dp(2)
+                        MDLabel:
+                            text: "Drugs"
+                            bold: True
+                            halign: "center"
+                            size_hint_y: None
+                            height: dp(40)
+                            theme_text_color: "Custom"
+                            text_color: [0, .75, 0, 1]
+                        MDGridLayout:
+                            cols: 2
+                            spacing: dp(5)                         
+                            MDLabel:
+                                id: types_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Types"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                id: safe_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Safe"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                id: expired_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Expired"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                id: restock_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Depleted"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                id: sellable_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Sellable"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                        MDLabel:
+                            text: "Click for more actions..."
+                            size_hint_y: None 
+                            height: dp(40)
+                            halign: "center"
+                            theme_text_color: "Custom"
+                            text_color: [0, .75, 0, 1]
+                MDCard:
+                    on_release: app.show_dropdown(vals = ["Pending", "Attended", "Missed"], caller = self, func = app.appointment_filter)
+                    MDBoxLayout:
+                        orientation: "vertical"
+                        spacing: dp(5)
+                        padding: dp(2)
+                        MDLabel:
+                            text: "Appointments"
+                            bold: True
+                            halign: "center"
+                            size_hint_y: None
+                            height: dp(40)
+                            theme_text_color: "Custom"
+                            text_color: [0, .75, 0, 1]
+                        MDGridLayout:
+                            cols: 2
+                            spacing: dp(5)                         
+                            MDLabel:
+                                id: total_appts_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Pending"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                id: attended_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Attended"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                id: missed_count
+                                text: "0"
+                                halign: "center"
+                                theme_font_size: "Custom"
+                                font_size: sp(30)
+                                size_hint_y: None
+                                height: dp(40)
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                            MDLabel:
+                                text: "Missed"
+                                size_hint_y: None  
+                                height: dp(40)
+                                halign: "center"
+                                theme_text_color: "Custom"
+                                text_color: [0, .75, 0, 1]
+                        MDLabel:
+                            text: "Click for more actions..."
+                            size_hint_y: None 
+                            height: dp(40)
+                            halign: "center"
+                            theme_text_color: "Custom"
+                            text_color: [0, .75, 0, 1]
+            MDDivider:
+                color: [0, .75, 0, 1]
+            MDBoxLayout:
+                spacing: dp(5)
+                padding: dp(5)
+                MDBoxLayout:
+                    size_hint_x: 2.5
+                    orientation: "vertical"
+                    spacing: dp(10)
+                    MDLabel:
+                        text: "Visual Patients"
+                        halign: "center"
+                        bold: True
+                        theme_text_color: "Custom"
+                        text_color: [0, .75, 0, 1]
+                        size_hint_y: None
+                        height: dp(30)
+                    MDButton:
+                        pos_hint: {"center_x":.5}
+                        MDButtonText:
+                            text: "All"
+                    MDButton:
+                        pos_hint: {"center_x":.5}
+                        MDButtonText:
+                            text: "Male Vs Female"
+                    MDButton:
+                        pos_hint: {"center_x":.5}
+                        MDButtonText:
+                            text: "Children Vs Adults"
+                    Widget:
+                MDDivider:
+                    orientation: "vertical"
+                    color: [0, .75, 0, 1]
+                MDBoxLayout:
+                    spacing: dp(10)
+                    size_hint_x: 2.5
+                    orientation: "vertical"
+                    MDLabel:
+                        text: "Visual Workers"
+                        halign: "center"
+                        bold: True
+                        size_hint_y: None
+                        height: dp(30)
+                    MDButton:
+                        pos_hint: {"center_x":.5}
+                        MDButtonText:
+                            text: "All"
+                    MDButton:
+                        pos_hint: {"center_x":.5}
+                        MDButtonText:
+                            text: "Doctors Activity"
+                    MDButton:
+                        pos_hint: {"center_x":.5}
+                        MDButtonText:
+                            text: "Children"
+                    Widget:
+                MDDivider:
+                    orientation: "vertical"
+                MDBoxLayout:
+                    spacing: dp(10)
+                    size_hint_x: 2.5
+                    orientation: "vertical"
+                    MDLabel:
+                        text: "Visual Drugs"
+                        halign: "center"
+                        bold: True
+                        size_hint_y: None
+                        height: dp(30)
+                MDDivider:
+                    orientation: "vertical"
+                MDBoxLayout:
+                    spacing: dp(10)
+                    size_hint_x: 2.5
+                    orientation: "vertical"
+                    MDLabel:
+                        text: "Visual Appointments"
+                        halign: "center"
+                        bold: True
+                        size_hint_y: None
+                        height: dp(30)
+    MDScreen:
+        name: "filter_screen"
+        canvas.before:
+            Color:
+                rgba: 1, 1, 1, 1
+            Rectangle:
+                pos: root.pos
+                size: root.size
+        MDBoxLayout:
+            orientation: "vertical"
+            MDTopAppBar:
+                type: "medium"
+                MDTopAppBarLeadingButtonContainer:
+                    MDActionTopAppBarButton:
+                        icon: "arrow-left"
+                        theme_icon_color: "Custom"
+                        icon_color: "green"
+                        on_release: sm.current = "anal_screen"
+                MDTopAppBarTitle:
+                    text: "Filter"
+                    id: filter_label
+                    theme_text_color: "Custom"
+                    text_color: [0, .75, 0, 1]
+                    pos_hint: {"center_x":.5}
+                    bold: True
+                MDTopAppBarTrailingButtonContainer:
+                    MDActionTopAppBarButton:
+                        icon: "printer"
+                        theme_icon_color: "Custom"
+                        icon_color: "green"
+            MDDivider:
+                color: "green"
+            MDBoxLayout:
+                orientation: "vertical"
+                MDBoxLayout:
+                    id: fil_cont_header
+                    size_hint_y: None
+                    height: dp(50)
+                RecycleView:
+                    id: fil_prev
+                    scroll_type: ["bars", "content"]
+                    bar_width: 10
+                    size_hint: 1, 1
+                    RecycleBoxLayout:
+                        id: filrvb
+                        default_size: None, dp(300)
+                        default_size_hint: 1, None
+                        size_hint_y: None
+                        height: self.minimum_height
+                        orientation: "vertical"
+
