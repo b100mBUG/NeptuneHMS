@@ -11,7 +11,6 @@ from kivymd.uix.boxlayout import MDBoxLayout
 import csv
 from kivy.clock import Clock
 import requests
-from kivy.app import App
 from requests.exceptions import RequestException, ConnectionError
 from kivymd.uix.label import MDIcon
 from kivymd.uix.filemanager import MDFileManager
@@ -22,7 +21,6 @@ from kivymd.uix.snackbar import MDSnackbar, MDSnackbarText
 from kivymd.uix.gridlayout import MDGridLayout
 from kivymd.uix.scrollview import MDScrollView
 import json
-from sqlalchemy.exc import IntegrityError
 from datetime import datetime, date, time
 from kivymd.uix.label import MDLabel
 from kivy.properties import StringProperty, ObjectProperty, ListProperty
@@ -36,7 +34,7 @@ def resource_path(relative_path):
 def get_config_path():
     config_path = Path.home() / "ClinicManagerData" / "config.json"
     config_path.parent.mkdir(parents=True, exist_ok=True)
-    return config_path
+    return config_path.resolve()
 
 class PatientsRow(MDCard):
     patient_name = StringProperty("")
@@ -230,7 +228,9 @@ class AppointmentsRow(MDCard):
     date_scheduled = StringProperty("")
     time_scheduled = StringProperty("")
     date_added = StringProperty("")
-    show_profile = ObjectProperty("")
+    status = StringProperty("")
+    mark_attended = ObjectProperty("")
+    show_profile  = ObjectProperty("")
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -250,7 +250,10 @@ class AppointmentsRow(MDCard):
         self.date_scheduled_label = MDLabel(bold = True, theme_font_size = "Custom", theme_text_color="Custom", text_color="blue", font_size = sp(16), halign = "center", shorten = True, shorten_from = "right")
         self.time_scheduled_label = MDLabel(bold = True, theme_font_size = "Custom", theme_text_color="Custom", text_color="blue", font_size = sp(16), halign = "center", shorten = True, shorten_from = "right")
         self.date_added_label = MDLabel(bold = True, theme_font_size = "Custom", theme_text_color="Custom", text_color="blue", font_size = sp(16), halign = "center", shorten = True, shorten_from = "right")
-    
+        self.status_label = MDLabel(bold = True, theme_font_size = "Custom", theme_text_color="Custom", text_color="blue", font_size = sp(16), halign = "center", shorten = True, shorten_from = "right")
+
+        attended_btn = MDIconButton(icon = "check", theme_icon_color = "Custom", icon_color = "green", on_release = lambda x: self.mark_attended())
+
         self.add_widget(self.pat_name_label)
         self.add_widget(self.cons_name_label)
         self.add_widget(self.service_name_label)
@@ -258,6 +261,8 @@ class AppointmentsRow(MDCard):
         self.add_widget(self.date_scheduled_label)
         self.add_widget(self.time_scheduled_label)
         self.add_widget(self.date_added_label)
+        self.add_widget(self.status_label)
+        self.add_widget(attended_btn)
 
         self.bind(patient_name=lambda inst, val: setattr(self.pat_name_label, 'text', val))
         self.bind(consultant_name=lambda inst, val: setattr(self.cons_name_label, 'text', val))
@@ -266,6 +271,17 @@ class AppointmentsRow(MDCard):
         self.bind(date_scheduled=lambda inst, val: setattr(self.date_scheduled_label, 'text', val))
         self.bind(time_scheduled=lambda inst, val: setattr(self.time_scheduled_label, 'text', val))
         self.bind(date_added=lambda inst, val: setattr(self.date_added_label, 'text', val))
+        self.bind(status=lambda inst, val: setattr(self.status_label, 'text', val))
+        self.bind(status=self.on_status_change)
+
+    def on_status_change(self, instance, value):
+        self.status_label.text = value
+        if value.lower() == "missed":
+            self.status_label.text_color = "red"
+        elif value.lower() == "pending":
+            self.status_label.text_color = "blue"
+        else:
+            self.status_label.text_color = "green"
 
 class PrescriptionsRow(MDCard):
     patient_name = StringProperty("")
@@ -503,10 +519,23 @@ class NeptuneHMS(MDApp):
         super().__init__(**kwargs)
         self.images_path = resource_path('assets')
         self.icon = resource_path('assets/neptune.png')
+
         config_path = get_config_path()
         print(config_path)
-        with open(config_path) as f:
-            ip = json.load(f)['ip']
+
+        if not config_path.exists():
+            default_config = {"ip": "127.0.0.1"}
+            with open(config_path, "w") as f:
+                json.dump(default_config, f)
+
+        try:
+            with open(config_path) as f:
+                ip = json.load(f).get('ip', '127.0.0.1')
+        except (json.JSONDecodeError, FileNotFoundError):
+            ip = "127.0.0.1"
+            with open(config_path, "w") as f:
+                json.dump({"ip": ip}, f)
+
         self.url_path = f"http://{ip}:8000/"
 
         self.file_manager = MDFileManager(
@@ -523,26 +552,42 @@ class NeptuneHMS(MDApp):
     
     def on_start(self):
         try:
-            expiry = requests.get(url=f"{self.url_path}validate-expiry/").json()
-            if expiry["Message"] == "Expired":
+            response = requests.get(url=f"{self.url_path}validate-expiry/")
+            expiry = response.json() if response.content else {}
+
+            if expiry.get("Message") == "Expired":
                 self.subscription_form()
                 return
-        except ConnectionError as e:
+
+        except ConnectionError:
             Clock.schedule_once(lambda dt: self.show_snack("Network error. Make sure server is on."))
             Clock.schedule_once(lambda dt: self.stop())
+            return
         except RequestException:
-            Clock.schedule_once(lambda dt: self.show_snack("Couln't fetch response!"))
-        try:
-            response = requests.get(url=f"{self.url_path}ensure-admin-exist/").json()
-            if 'detail' in response:
-                self.show_snack(response['detail']) 
-            elif 'Message' in response:
-                self.show_snack(response['Message'])
-            else:
-                self.show_snack("An error occured! Please try again.")
-                return
+            Clock.schedule_once(lambda dt: self.show_snack("Couldn't fetch response!"))
+            return
         except Exception as e:
-            return {"Error: ": e}
+            m = f"Error checking expiry: {e}"
+            Clock.schedule_once(lambda dt: self.show_snack(m))
+            return
+
+        try:
+            response = requests.get(url=f"{self.url_path}ensure-admin-exist/")
+            admin_data = response.json() if response.content else {}
+
+            if 'detail' in admin_data:
+                self.show_snack(admin_data['detail'])
+            elif 'Message' in admin_data:
+                self.show_snack(admin_data['Message'])
+            else:
+                self.show_snack("An error occurred! Please try again.")
+                return
+
+        except Exception as e:
+            m = f"Error ensuring admin: {e}"
+            Clock.schedule_once(lambda dt: self.show_snack(m))
+            return
+
     
     def sign_in_form(self, role):
         self.user_name = MDTextField(MDTextFieldHintText(text = "Username"))
@@ -943,6 +988,8 @@ class NeptuneHMS(MDApp):
         header.add_widget(MDLabel(text = "Set On", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
         header.add_widget(MDLabel(text = "Start At", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
         header.add_widget(MDLabel(text = "Date", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Status", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(Widget(size_hint_x = None, width = dp(55)))
 
         data = []
 
@@ -958,10 +1005,16 @@ class NeptuneHMS(MDApp):
                 'date_scheduled': str(app["Scheduled"]),
                 'time_scheduled': str(app["Time"]),
                 'date_added': str(app["Requested"]),
+                'status': app["Status"],
+                'mark_attended': lambda appt_id = app["ID"] : self.mark_attended(appt_id),
                 'show_profile': lambda pat_name = app["Patient"], consultant = app["Doctor"], service = app["Service"], objective = app["Desc"], set_on = app["Scheduled"], start_at = app["Time"]: self.display_appointments(pat_name, consultant, service, objective, set_on, start_at)
             })
         
         prev.data = data
+    
+    def mark_attended(self, appt_id: int):
+        response = requests.put(url=f"{self.url_path}/edit-appointments/{appt_id}").json()
+        print(response)
 
     def workers_personal(self):
         self.worker_name = MDTextField(MDTextFieldHintText(text = "Full Name"), )
@@ -1188,7 +1241,7 @@ class NeptuneHMS(MDApp):
 
         self.billing_dialog = MDDialog(
             MDDialogIcon(icon = "wallet"),
-            MDDialogHeadlineText(text = f"Invoice for {pat_name.split(" ")[1].capitalize()}"),
+            MDDialogHeadlineText(text = f"Invoice for {pat_name.split(' ')[1].capitalize()}"),
             content,
             MDDialogButtonContainer(
                 Widget(),
@@ -1809,7 +1862,7 @@ class NeptuneHMS(MDApp):
     
     def remove_worker(self, worker_id):
         response = requests.delete(url=f"{self.url_path}delete-worker-data/{worker_id}/").json()
-        self.show_snack(f"{response["Message"]}")
+        self.show_snack(f"{response['Message']}")
         self.show_workers("Any", "Any", "Any")
     
     def remove_drug(self, drug_id):
@@ -1820,7 +1873,7 @@ class NeptuneHMS(MDApp):
             prev, prev_cont, prev_header = self.root.ids.chem_prev, self.root.ids.chemrvb, self.root.ids.chem_cont_header
         else:
             return
-        self.show_snack(f"{response["Message"]}")
+        self.show_snack(f"{response['Message']}")
         self.show_drugs("Any", "Any", "Any", prev, prev_cont, prev_header)
     
     def close_date_dialog(self, *args):
@@ -1965,8 +2018,16 @@ class NeptuneHMS(MDApp):
             self.set_sort_btn(self.root.ids.adm_sort_btn, self.sort_billings_by)
             self.root.ids.adm_export_btn.on_release = lambda: self.export_file_dialog(name=val, func = self.export_billings_data)
             self.show_billings("Any", "Any", "Any", self.root.ids.adm_prev, self.root.ids.adrvb, self.root.ids.adm_cont_header)
+
         elif val == "Payments":
             self.payment_form()
+    
+        elif val == "Analysis":
+            self.analyse_pats()
+            self.analyse_workers()
+            self.analyse_drugs()
+            self.analyse_appointments()
+            self.root.current = "anal_screen"
     
     def chem_nav(self, val):
         self.root.ids.chem_dest_label.text = val
@@ -2293,20 +2354,48 @@ class NeptuneHMS(MDApp):
         self.show_appointments("Search", "Any", term, prev, prev_box, prev_cont)
 
     def display_patients(self, pat_name, pat_email, pat_id, pat_phone, pat_gender, pat_address):
-        pat_name = MDLabel(text = f"Name:   {pat_name}", halign = "center", theme_text_color = "Custom", text_color = "teal", theme_font_size = "Custom", font_size = sp(16), bold = True)
-        pat_email = MDLabel(text = f"Email:   {pat_email}", halign = "center", theme_text_color = "Custom", text_color = "teal", theme_font_size = "Custom", font_size = sp(16), bold = True)
-        pat_id = MDLabel(text = f"ID Number:    {pat_id}", halign = "center", theme_text_color = "Custom", text_color = "teal", theme_font_size = "Custom", font_size = sp(16), bold = True)
-        pat_phone = MDLabel(text = f"Phone Number:  {pat_phone}", halign = "center", theme_text_color = "Custom", text_color = "teal", theme_font_size = "Custom", font_size = sp(16), bold = True)
-        pat_gender = MDLabel(text = f"Gender:   {pat_gender}", halign = "center", theme_text_color = "Custom", text_color = "teal", theme_font_size = "Custom", font_size = sp(16), bold = True)
-        pat_address = MDLabel(text = f"Address:   {pat_address}", halign = "center", theme_text_color = "Custom", text_color = "teal", theme_font_size = "Custom", font_size = sp(16), bold = True)
+        pat_name = MDLabel(text = pat_name, theme_text_color = "Custom", text_color = "teal", theme_font_size = "Custom", font_size = sp(16), bold = True)
+        pat_email = MDLabel(text = pat_email, theme_text_color = "Custom", text_color = "teal", theme_font_size = "Custom", font_size = sp(16), bold = True)
+        pat_id = MDLabel(text = pat_id, theme_text_color = "Custom", text_color = "teal", theme_font_size = "Custom", font_size = sp(16), bold = True)
+        pat_phone = MDLabel(text = pat_phone, theme_text_color = "Custom", text_color = "teal", theme_font_size = "Custom", font_size = sp(16), bold = True)
+        pat_gender = MDLabel(text = pat_gender, theme_text_color = "Custom", text_color = "teal", theme_font_size = "Custom", font_size = sp(16), bold = True)
+        pat_address = MDLabel(text = pat_address, theme_text_color = "Custom", text_color = "teal", theme_font_size = "Custom", font_size = sp(16), bold = True)
 
         cont = MDDialogContentContainer(orientation = "vertical", spacing = dp(35))
-        cont.add_widget(pat_name)
-        cont.add_widget(pat_email)
-        cont.add_widget(pat_id)
-        cont.add_widget(pat_phone)
-        cont.add_widget(pat_gender)
-        cont.add_widget(pat_address)
+        cont_grid = MDGridLayout(cols = 2, spacing = dp(10), padding = dp(5), size_hint_y = None, height = dp(150))
+
+        name_box = MDBoxLayout(spacing = dp(2))
+        name_box.add_widget(MDIcon(icon = "account-circle-outline", theme_icon_color = "Custom", icon_color = "green", pos_hint = {"center_y":.5}))
+        name_box.add_widget(pat_name)
+
+        email_box = MDBoxLayout(spacing = dp(2))
+        email_box.add_widget(MDIcon(icon = "gmail", theme_icon_color = "Custom", icon_color = "green", pos_hint = {"center_y":.5}))
+        email_box.add_widget(pat_email)
+
+        id_box = MDBoxLayout(spacing = dp(2))
+        id_box.add_widget(MDIcon(icon = "card-account-details", theme_icon_color = "Custom", icon_color = "green", pos_hint = {"center_y":.5}))
+        id_box.add_widget(pat_id)
+
+        phone_box = MDBoxLayout(spacing = dp(2))
+        phone_box.add_widget(MDIcon(icon = "phone", theme_icon_color = "Custom", icon_color = "green", pos_hint = {"center_y":.5}))
+        phone_box.add_widget(pat_phone)
+
+        gender_box = MDBoxLayout(spacing = dp(2))
+        gender_box.add_widget(MDIcon(icon = "gender-male-female", theme_icon_color = "Custom", icon_color = "green", pos_hint = {"center_y":.5}))
+        gender_box.add_widget(pat_gender)
+
+        address_box = MDBoxLayout(spacing = dp(2))
+        address_box.add_widget(MDIcon(icon = "map-marker", theme_icon_color = "Custom", icon_color = "green", pos_hint = {"center_y":.5}))
+        address_box.add_widget(pat_address)
+
+        cont_grid.add_widget(name_box)
+        cont_grid.add_widget(email_box)
+        cont_grid.add_widget(id_box)
+        cont_grid.add_widget(phone_box)
+        cont_grid.add_widget(gender_box)
+        cont_grid.add_widget(address_box)
+
+        cont.add_widget(cont_grid)
 
         self.patients_display = MDDialog(
             MDDialogIcon(icon = "account"),
@@ -2319,8 +2408,9 @@ class NeptuneHMS(MDApp):
                     on_release = lambda x: self.patients_display.dismiss()
                 ),
                 Widget()
-            )
+            ),
         )
+        self.patients_display.width_offset = dp(10)
         self.patients_display.open()
     
     def display_workers(self, wrk_name, wrk_email, wrk_id, wrk_phone, wrk_gender, wrk_role):
@@ -2762,6 +2852,362 @@ class NeptuneHMS(MDApp):
         except ValueError:
             return False
 
+    # Let's make a function to populate patient analysis card. this should be easier. we need to get patient data.
+
+    def analyse_pats(self):
+        pats = requests.get(url=f"{self.url_path}/all-patient-data/Any/Any/Any/").json()
+        new_pats = requests.get(url=f"{self.url_path}/new-patients/").json()
+        male_pats = requests.get(url=f"{self.url_path}/male-patients/").json()
+        female_pats = requests.get(url=f"{self.url_path}/female-patients/").json()
+        children_pats = requests.get(url=f"{self.url_path}/children-patients/").json()
+        adult_pats = requests.get(url=f"{self.url_path}/adult-patients/").json()
+        
+        total_pats = 0
+        new_pat_count = 0
+        male_pat_count = 0
+        female_pat_count = 0
+        children_pat_count = 0
+        adult_pat_count = 0
+
+
+        for pat in pats:
+            total_pats += 1
+        self.root.ids.total_patient_count.text = str(total_pats)
+
+        for pat in new_pats:
+            new_pat_count += 1
+        self.root.ids.new_patient_count.text = str(new_pat_count)
+
+        for pat in male_pats:
+            male_pat_count += 1
+        self.root.ids.male_patient_count.text = str(male_pat_count)
+
+        for pat in female_pats:
+            female_pat_count += 1
+        self.root.ids.female_patient_count.text = str(female_pat_count)
+
+        for pat in children_pats:
+            children_pat_count += 1
+        self.root.ids.children_patient_count.text = str(children_pat_count)
+
+        for pat in adult_pats:
+            adult_pat_count += 1
+        self.root.ids.adult_patient_count.text = str(adult_pat_count)
+
+    def analyse_workers(self):
+        doctors = requests.get(url=f"{self.url_path}/workers-analysis/doctor").json()
+        admins = requests.get(url=f"{self.url_path}/workers-analysis/admin").json()
+        receptionists = requests.get(url=f"{self.url_path}/workers-analysis/receptionist").json()
+        labtechs = requests.get(url=f"{self.url_path}/workers-analysis/labtech").json()
+        pharmacist = requests.get(url=f"{self.url_path}/workers-analysis/pharmacist").json()
+        
+        docs = 0
+        adms = 0
+        recs = 0
+        pharms = 0
+        labts = 0
+
+        for doc in doctors:
+            docs += 1
+        self.root.ids.doctors_count.text = str(docs)
+
+        for rec in receptionists:
+            recs += 1
+        self.root.ids.receptionists_count.text = str(recs)
+
+        for pharm in pharmacist:
+            pharms += 1
+        self.root.ids.pharmacist_count.text = str(pharms)
+
+        for tech in labtechs:
+            labts += 1
+        self.root.ids.labtech_count.text = str(labts)
+
+        for adm in admins:
+            adms += 1
+        self.root.ids.admin_count.text = str(adms)
+    
+    def analyse_drugs(self):
+        safes = requests.get(url=f"{self.url_path}/drug-analysis/safe/").json()
+        types = requests.get(url=f"{self.url_path}/drug-analysis/type/").json()
+        expireds = requests.get(url=f"{self.url_path}/drug-analysis/expired/").json()
+        depleteds = requests.get(url=f"{self.url_path}/drug-analysis/depleted/").json()
+        sellables = requests.get(url=f"{self.url_path}/drug-analysis/sellable/").json()
+
+        safe_count = 0
+        expired_count = 0
+        depleted_count = 0
+        sellable_count = 0
+
+        for i in safes:
+            safe_count += 1
+        self.root.ids.safe_count.text = str(safe_count)
+        self.root.ids.types_count.text = str(types)
+
+        for i in expireds:
+            expired_count += 1
+        self.root.ids.expired_count.text = str(expired_count)
+
+        for i in depleteds:
+            depleted_count += 1
+        self.root.ids.restock_count.text = str(depleted_count)
+
+        for i in sellables:
+            sellable_count += 1
+        self.root.ids.sellable_count.text = str(sellable_count)
+    
+    def analyse_appointments(self):
+        pending = requests.get(url=f"{self.url_path}/appointment-analysis/pending").json()
+        missed = requests.get(url=f"{self.url_path}/appointment-analysis/missed").json()
+        attended = requests.get(url=f"{self.url_path}/appointment-analysis/attended").json()
+
+        attend = 0
+        miss = 0
+        pend = 0
+
+        for al in attended:
+            attend += 1
+        self.root.ids.attended_count.text = str(attend)
+
+        for i in missed:
+            miss += 1
+        self.root.ids.missed_count.text = str(miss)
+
+        for i in pending:
+            pend += 1
+        self.root.ids.total_appts_count.text = str(pend)
+    
+    def patient_filter(self, val):
+        self.root.current = "filter_screen"
+        self.root.ids.filter_label.text = f"{val} Patients"
+        
+        if val == "New":
+            self.filter_patients(url=f"{self.url_path}/new-patients/")
+
+        elif val == "Male":
+            self.filter_patients(url=f"{self.url_path}/male-patients/")
+        
+        elif val == "Female":
+            self.filter_patients(url=f"{self.url_path}/female-patients/")
+
+        elif val == "Cildren":
+            self.filter_patients(url=f"{self.url_path}/children-patients/")
+        
+        elif val == "Adults":
+            self.filter_patients(url=f"{self.url_path}/adult-patients/")
+
+    def worker_filter(self, val):
+        self.root.current = "filter_screen"
+        self.root.ids.filter_label.text = f"Workers who are {val}"
+        if val == "Doctors":
+            self.filter_workers(url=f"{self.url_path}/workers-analysis/doctor")
+
+        elif val == "Receptionists":
+            self.filter_workers(url=f"{self.url_path}/workers-analysis/receptionist")
+        
+        elif val == "LabTechs":
+            self.filter_workers(url=f"{self.url_path}/workers-analysis/labtech")
+        
+        elif val == "Pharmacists":
+            self.filter_workers(url=f"{self.url_path}/workers-analysis/pharmacist")
+        
+        elif val == "Admins":
+            self.filter_workers(url=f"{self.url_path}/workers-analysis/admin")
+
+    def drugs_filter(self, val):
+        self.root.current = "filter_screen"
+        self.root.ids.filter_label.text = f"{val} Drugs"
+        if val == "Safe":
+            self.filter_drugs(url=f"{self.url_path}/drug-analysis/safe")
+        
+        elif val == "Expired":
+            self.filter_drugs(url=f"{self.url_path}/drug-analysis/expired")
+        
+        elif val == "Depleted":
+            self.filter_drugs(url=f"{self.url_path}/drug-analysis/depleted")
+        
+        elif val == "Sellable":
+            self.filter_drugs(url=f"{self.url_path}/drug-analysis/sellable")
+
+    def appointment_filter(self, val):
+        self.root.current = "filter_screen"
+        self.root.ids.filter_label.text = f"{val} Appointments"
+
+        if val == "Pending":
+            self.filter_appointments(url=f"{self.url_path}/appointment-analysis/pending")
+        
+        elif val == "Attended":
+            self.filter_appointments(url=f"{self.url_path}/appointment-analysis/attended")
+        
+        elif val == "Missed":
+            self.filter_appointments(url=f"{self.url_path}/appointment-analysis/missed")
+
+    
+    def filter_patients(self, url):
+        pats = requests.get(url).json()
+        prev = self.root.ids.fil_prev
+
+        header = self.root.ids.fil_cont_header
+        header.clear_widgets()
+
+        header.add_widget(MDLabel(text = "Name", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Email", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Phone", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "ID NO", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Gender", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Address", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "D.O.B", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Age", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Date Added", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+
+
+        data = []
+
+        self.root.ids.filrvb.default_size = (None, dp(50))
+
+        prev.viewclass = "PatientsRow"
+        for pat in pats:
+            dob = datetime.strptime(pat["DOB"], "%Y-%m-%d").date()
+            added = datetime.strptime(pat["Date"], "%Y-%m-%d").date()
+
+            age = added.year - dob.year - ((added.month, added.day) < (dob.month, dob.day))
+
+            data.append({
+                'patient_name': pat["Name"],
+                'patient_email': pat["Email"],
+                'patient_phone': pat["Phone"],
+                'patient_id_no': pat["ID NO"],
+                'patient_gender': pat["Gender"],
+                'patient_address': pat["Address"],
+                'patient_dob': dob.strftime("%Y-%m-%d"),
+                'patient_age': str(age),
+                'patient_date_added': added.strftime("%Y-%m-%d"),
+                'show_profile': lambda pat_name = pat["Name"], pat_email = pat["Email"], pat_phone = pat["Phone"], pat_id = pat["ID NO"], pat_gender = pat["Gender"], pat_address = pat["Address"]: self.display_patients(pat_name, pat_email, pat_id, pat_phone, pat_gender, pat_address)
+            })
+        
+        prev.data = data
+
+    def filter_workers(self, url):
+        wrks = requests.get(url).json()
+        prev = self.root.ids.fil_prev
+        header = self.root.ids.fil_cont_header
+        header.clear_widgets()
+
+        header.add_widget(MDLabel(text = "Name", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Email", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Phone", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "ID NO", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Gender", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Role", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "D.O.B", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Age", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Date Added", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(Widget(size_hint_x = None, width = dp(48)))
+
+
+        data = []
+
+        self.root.ids.filrvb.default_size = (None, dp(50))
+
+        prev.viewclass = "WorkersRow"
+        for wrk in wrks:
+            dob = datetime.strptime(wrk["DOB"], "%Y-%m-%d").date()
+            added = datetime.strptime(wrk["Date"], "%Y-%m-%d").date()
+
+            age = added.year - dob.year - ((added.month, added.day) < (dob.month, dob.day))
+
+            data.append({
+                'worker_name': wrk["Name"],
+                'worker_email': wrk["Email"],
+                'worker_phone': wrk["Phone"],
+                'worker_id_no': wrk["ID NO"],
+                'worker_gender': wrk["Gender"],
+                'worker_role': wrk["Role"],
+                'worker_dob': dob.strftime("%Y-%m-%d"),
+                'worker_age': str(age),
+                'worker_date_added': added.strftime("%Y-%m-%d"),
+                'remove_worker': lambda x = wrk["ID"]: self.remove_worker(x),
+                'show_profile': lambda wrk_name = wrk["Name"], wrk_email = wrk["Email"], wrk_phone = wrk["Phone"], wrk_id = wrk["ID NO"], wrk_gender = wrk["Gender"], wrk_role = wrk["Role"]: self.display_workers(wrk_name, wrk_email, wrk_id, wrk_phone, wrk_gender, wrk_role)
+            })
+        
+        prev.data = data
+    
+    def filter_drugs(self, url):
+        drugs = requests.get(url).json()
+        prev = self.root.ids.fil_prev
+        header = self.root.ids.fil_cont_header
+        header.clear_widgets()
+
+        header.add_widget(MDLabel(text = "Drug", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Category", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Desc", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Qty", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Price", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Expiry", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Safety", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Availability", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(Widget(size_hint_x = None, width = dp(110)))
+
+        data = []
+
+        self.root.ids.filrvb.default_size = (None, dp(50))
+
+        prev.viewclass = "DrugsRow"
+        for drug in drugs:
+            data.append({
+                'drug_name': drug["Name"],
+                'drug_category': drug["Category"],
+                'drug_desc': drug["Desc"],
+                'drug_quantity': str(drug["Qty"]),
+                'drug_price': str(drug["Price"]),
+                'drug_expiry': str(drug["Expiry"]),
+                'best_before': "Safe" if datetime.strptime(drug["Expiry"], "%Y-%m-%d").date() > datetime.utcnow().date() else "Expired",
+                'status': "Sufficient" if int(drug["Qty"]) > 10 else "Restock",
+                'remove_drug': lambda x = drug["ID"]: self.remove_drug(x),
+                'edit_drug': lambda x = drug["ID"]: self.edit_drugs_form(x),
+                'show_profile': lambda drug_name = drug["Name"], drug_cat = drug["Category"], drug_desc = drug["Desc"], drug_qty = drug["Qty"], drug_price = drug["Price"], drug_expiry = drug["Expiry"] : self.display_drugs(drug_name, drug_cat, drug_desc, drug_price, drug_qty, drug_expiry)
+            })
+        
+        prev.data = data
+    
+    def filter_appointments(self, url):
+        apps = requests.get(url).json()
+        prev = self.root.ids.fil_prev
+        header = self.root.ids.fil_cont_header
+        header.clear_widgets()
+
+        header.add_widget(MDLabel(text = "Patient", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Consultant", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Service", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Objective", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Set On", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Start At", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Date", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(MDLabel(text = "Status", halign = "center", theme_text_color = "Custom", text_color = "navy", bold = True, theme_font_size = "Custom", font_size = sp(17)))
+        header.add_widget(Widget(size_hint_x = None, width = dp(55)))
+
+        data = []
+
+        self.root.ids.filrvb.default_size = (None, dp(50))
+
+        prev.viewclass = "AppointmentsRow"
+        for app in apps:
+            data.append({
+                'patient_name': app["Patient"],
+                'consultant_name': app["Doctor"],
+                'service_name': app["Service"],
+                'service_desc': app["Desc"],
+                'date_scheduled': str(app["Scheduled"]),
+                'time_scheduled': str(app["Time"]),
+                'date_added': str(app["Requested"]),
+                'status': app["Status"],
+                'mark_attended': lambda appt_id = app["ID"] : self.mark_attended(appt_id),
+                'show_profile': lambda pat_name = app["Patient"], consultant = app["Doctor"], service = app["Service"], objective = app["Desc"], set_on = app["Scheduled"], start_at = app["Time"]: self.display_appointments(pat_name, consultant, service, objective, set_on, start_at)
+            })
+        
+        prev.data = data
+
+    
 if __name__ == "__main__":
     app = NeptuneHMS()
     app.run()
