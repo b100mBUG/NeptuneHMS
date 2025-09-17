@@ -4,12 +4,11 @@ from sqlalchemy.exc import IntegrityError
 from database import SessionLocal
 from collections import defaultdict
 from fastapi import Depends
-from datetime import datetime
+from datetime import datetime, date, timedelta
 import hashlib
-from datetime import date
 import re
 from fastapi import HTTPException
-from sqlalchemy import func
+from sqlalchemy import func, distinct
 from database import (
     Patient,
     Worker,
@@ -76,6 +75,86 @@ def fetch_all_patient_data(sort_term: str, sort_dir: str, search_term: str, db: 
         "DOB": pat.patient_dob,
         "Date": pat.date_added
     } for pat in pats]
+
+@app.get("/new-patients/")
+def fetch_new_pats(db: Session = Depends(get_db)):
+    thirty_days_ago = datetime.today().date() - timedelta(days=30)
+    pats = db.query(Patient).filter(Patient.date_added >= thirty_days_ago).all()
+    return [{
+        "Name": pat.patient_name,
+        "Email": pat.patient_email,
+        "Phone": pat.patient_phone,
+        "ID NO": pat.patient_id_number,
+        "Gender": pat.patient_gender,
+        "Address": pat.patient_address,
+        "DOB": pat.patient_dob,
+        "Date": pat.date_added
+    } for pat in pats]
+
+@app.get("/male-patients/")
+def fetch_male_pats(db: Session = Depends(get_db)):
+    pats = db.query(Patient).filter_by(patient_gender = "male").all()
+    return [{
+        "Name": pat.patient_name,
+        "Email": pat.patient_email,
+        "Phone": pat.patient_phone,
+        "ID NO": pat.patient_id_number,
+        "Gender": pat.patient_gender,
+        "Address": pat.patient_address,
+        "DOB": pat.patient_dob,
+        "Date": pat.date_added
+    } for pat in pats]
+
+@app.get("/female-patients/")
+def fetch_female_pats(db: Session = Depends(get_db)):
+    pats = db.query(Patient).filter_by(patient_gender = "female").all()
+    return [{
+        "Name": pat.patient_name,
+        "Email": pat.patient_email,
+        "Phone": pat.patient_phone,
+        "ID NO": pat.patient_id_number,
+        "Gender": pat.patient_gender,
+        "Address": pat.patient_address,
+        "DOB": pat.patient_dob,
+        "Date": pat.date_added
+    } for pat in pats]
+
+@app.get("/children-patients/")
+def fetch_children_pats(db: Session = Depends(get_db)):
+    today = date.today()
+    cutoff_date = date(today.year - 18, today.month, today.day)
+    pats = db.query(Patient).filter(
+        Patient.patient_dob > cutoff_date
+    ).all()
+    return [{
+        "Name": pat.patient_name,
+        "Email": pat.patient_email,
+        "Phone": pat.patient_phone,
+        "ID NO": pat.patient_id_number,
+        "Gender": pat.patient_gender,
+        "Address": pat.patient_address,
+        "DOB": pat.patient_dob,
+        "Date": pat.date_added
+    } for pat in pats]
+
+@app.get("/adult-patients/")
+def fetch_adult_pats(db: Session = Depends(get_db)):
+    today = date.today()
+    cutoff_date = date(today.year - 18, today.month, today.day)
+    pats = db.query(Patient).filter(
+        Patient.patient_dob < cutoff_date
+    ).all()
+    return [{
+        "Name": pat.patient_name,
+        "Email": pat.patient_email,
+        "Phone": pat.patient_phone,
+        "ID NO": pat.patient_id_number,
+        "Gender": pat.patient_gender,
+        "Address": pat.patient_address,
+        "DOB": pat.patient_dob,
+        "Date": pat.date_added
+    } for pat in pats]
+
 # Getting worker data with sort and search criteria
 @app.get("/all-worker-data/{sort_term}/{sort_dir}/{search_term}/")
 def fetch_all_worker_data(sort_term: str, sort_dir: str, search_term: str, db: Session = Depends(get_db)):
@@ -92,6 +171,22 @@ def fetch_all_worker_data(sort_term: str, sort_dir: str, search_term: str, db: S
     elif sort_term == "Search":
         wrks = query.filter(Worker.worker_name.ilike(f"%{search_term}%")).all()
 
+    return [{
+        "ID": wrk.worker_id,
+        "Name": wrk.worker_name,
+        "Email": wrk.worker_email,
+        "Phone": wrk.worker_phone,
+        "ID NO": wrk.worker_id_number,
+        "Gender": wrk.worker_gender,
+        "Role": wrk.worker_role,
+        "Password": wrk.worker_password,
+        "DOB": wrk.worker_dob,
+        "Date": wrk.date_added
+    } for wrk in wrks]
+
+@app.get("/workers-analysis/{analysis_object}")
+def get_worker_analysis(analysis_object: str, db: Session = Depends(get_db)):
+    wrks = db.query(Worker).filter_by(worker_role = analysis_object).all()
     return [{
         "ID": wrk.worker_id,
         "Name": wrk.worker_name,
@@ -130,6 +225,80 @@ def fetch_all_drug_data(sort_term: str, sort_dir: str, search_term: str, db: Ses
         "Expiry": drug.drug_expiry,
         "Date": drug.date_added
     } for drug in drugs]
+@app.get("/drug-analysis/{analysis_object}/")
+def get_drug_analysis(analysis_object: str, db: Session = Depends(get_db)):
+    if analysis_object == "type":
+        drugs = (
+            db.query(
+                func.count(distinct(Drug.drug_category))
+            )
+            .scalar()
+        )
+        return drugs
+    elif analysis_object == "safe":
+        drugs = (
+            db.query(Drug).filter(Drug.drug_expiry >= date.today())
+        ).all()
+
+        return [{
+            "ID": drug.drug_id,
+            "Name": drug.drug_name,
+            "Category": drug.drug_category,
+            "Desc": drug.drug_desc,
+            "Qty": drug.drug_quantity,
+            "Price": drug.drug_price,
+            "Expiry": drug.drug_expiry,
+            "Date": drug.date_added
+        } for drug in drugs]
+    elif analysis_object == "expired":
+        drugs = (
+            db.query(Drug).filter(Drug.drug_expiry < date.today())
+        ).all()
+
+        return [{
+            "ID": drug.drug_id,
+            "Name": drug.drug_name,
+            "Category": drug.drug_category,
+            "Desc": drug.drug_desc,
+            "Qty": drug.drug_quantity,
+            "Price": drug.drug_price,
+            "Expiry": drug.drug_expiry,
+            "Date": drug.date_added
+        } for drug in drugs]
+    
+    elif analysis_object == "depleted":
+        drugs = (
+            db.query(Drug).filter(Drug.drug_quantity <= 0)
+        ).all()
+
+        return [{
+            "ID": drug.drug_id,
+            "Name": drug.drug_name,
+            "Category": drug.drug_category,
+            "Desc": drug.drug_desc,
+            "Qty": drug.drug_quantity,
+            "Price": drug.drug_price,
+            "Expiry": drug.drug_expiry,
+            "Date": drug.date_added
+        } for drug in drugs]
+    elif analysis_object == "sellable":
+        drugs = (
+            db.query(Drug).filter(
+                (Drug.drug_quantity >= 1) &
+                (Drug.drug_expiry >= date.today())
+            )
+        ).all()
+
+        return [{
+            "ID": drug.drug_id,
+            "Name": drug.drug_name,
+            "Category": drug.drug_category,
+            "Desc": drug.drug_desc,
+            "Qty": drug.drug_quantity,
+            "Price": drug.drug_price,
+            "Expiry": drug.drug_expiry,
+            "Date": drug.date_added
+        } for drug in drugs]
 # Getting appointment data with search and sort criteria
 @app.get("/all-appointment-data/{sort_term}/{sort_dir}/{search_term}/")
 def fetch_all_appointment_data(sort_term: str, sort_dir: str, search_term: str, db: Session = Depends(get_db)):
@@ -157,6 +326,7 @@ def fetch_all_appointment_data(sort_term: str, sort_dir: str, search_term: str, 
         )
 
     return [{
+        "ID": app.appointment_id,
         "Patient": app.patient.patient_name,
         "Doctor": app.consultant.worker_name,
         "Service": app.service.service_name,
@@ -164,6 +334,50 @@ def fetch_all_appointment_data(sort_term: str, sort_dir: str, search_term: str, 
         "Scheduled": app.date_scheduled,
         "Requested": app.date_requested,
         "Time": app.time_scheduled,
+        "Status": "missed" if app.date_scheduled < date.today() else app.appointment_status
+    } for app in apps]
+@app.get("/appointment-analysis/{analysis_object}")
+def fetch_appointment_analysis(analysis_object: str, db: Session = Depends(get_db)):
+    if analysis_object == "attended":
+        apps = db.query(Appointment).filter(
+           Appointment.appointment_status == "attended"
+        ).all()
+    
+    elif analysis_object == "missed":
+        apps = (
+            db.query(Appointment)
+            .filter(
+                Appointment.date_scheduled < date.today(),
+                Appointment.appointment_status == "pending"  
+            )
+            .all()
+        )
+    elif analysis_object == "pending":
+        apps = (
+            db.query(Appointment)
+            .filter(
+                Appointment.date_scheduled >= date.today(),
+                Appointment.appointment_status == "pending"
+            )
+            .all()
+        )
+    else:
+        return {"error": "Invalid analysis object"}
+    
+    return [{
+        "ID": app.appointment_id,
+        "Patient": app.patient.patient_name,
+        "Doctor": app.consultant.worker_name,
+        "Service": app.service.service_name,
+        "Desc": app.appointment_desc,
+        "Scheduled": app.date_scheduled,
+        "Requested": app.date_requested,
+        "Time": app.time_scheduled,
+        "Status": (
+            "missed"
+            if app.appointment_status == "pending" and app.date_scheduled < date.today()
+            else app.appointment_status
+        )
     } for app in apps]
 # Getting prescription date with search and sort criteria
 from collections import defaultdict
@@ -764,6 +978,23 @@ def edit_drugs(drug_id: int, dru: DrugsIn, db: Session = Depends(get_db)):
             raise HTTPException(status_code=500, detail="Data entered compromises database integrity!")
     else:
         return {"Message": "Drug not found"}
+@app.put("/edit-appointments/{appointment_id}")
+def edit_appointments(appointment_id: int, db: Session = Depends(get_db)):
+    appt = db.query(Appointment).filter_by(appointment_id = appointment_id).first()
+    if not appt:
+        raise HTTPException(status_code=400, detail="Appointment not found")
+    if appt.date_scheduled < date.today():
+        return
+    appt.appointment_status = "attended"
+    db.commit()
+    db.refresh(appt)
+
+    return {
+        "message": "Appointment marked as attended",
+        "id": appt.appointment_id,
+        "status": appt.appointment_status
+    }
+        
 @app.put("/renew-activation/{activation_key}")
 def renew_plan(activation_key: str, db: Session = Depends(get_db)):
     if not activation_key:
@@ -786,7 +1017,7 @@ def renew_plan(activation_key: str, db: Session = Depends(get_db)):
         expiry.expiry_date = expiry_time
         db.commit()
     except Exception as e:
-        return {"Message": "Error validating activation key!"}
+        return {"Message": f"Error validating activation key: {e}"}
     return {"Message": "Renewed"}
 
 @app.delete("/delete-drug-data/{drug_id}/")
